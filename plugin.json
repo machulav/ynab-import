@@ -1,8 +1,5 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ynab-import",
-  "description": "Imports a YNAB (You Need A Budget) Register CSV export into your hledger ledger: maps accounts, categories and payees with you, then converts transfers, splits and history and reconciles opening balances.",
-  "version": "1.0.0",
-  "license": "MIT",
-  "keywords": ["ynab", "import", "migration", "csv", "hledger", "budget"]
+  "description": "Imports a YNAB (You Need A Budget) Register CSV export into your hledger ledger: maps accounts, categories and payees with you, then converts the transactions and reconciles opening balances."
 }

@@ -45,6 +45,7 @@ Before touching any file, gather everything the import needs:
    the budget/plan) is not used, and no other exports are required. If the
    user already pointed you at a file or folder, check whether the Register
    CSV is there before asking.
+
 2. **How the import should meet the existing ledger.** If the ledger
    already has transactions, confirm the cutoff with the user (default:
    import only rows before the ledger's first entry) and that opening
