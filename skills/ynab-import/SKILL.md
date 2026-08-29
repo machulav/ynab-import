@@ -6,10 +6,11 @@ description: Imports a YNAB (You Need A Budget) CSV export into the hledger ledg
 # YNAB Import
 
 Migrate a YNAB Register CSV export into the ledger as regular journal files.
-The heavy lifting is deterministic: `scripts/ynab_to_hledger.py` (Python 3,
-no dependencies) scans the export and converts it. Your job is the judgment
-around it — building the mapping with the user, wiring the files in, and
-reconciling balances.
+The heavy lifting is deterministic: `scripts/ynab_to_hledger.py` scans the
+export and converts it. Run it with `uv run`, which the app bundles; the
+first run downloads Python once and the script needs no packages. Your job
+is the judgment around it — building the mapping with the user, wiring the
+files in, and reconciling balances.
 
 ## Workflow
 
@@ -56,17 +57,19 @@ Only move on to scanning once both are settled.
 
 ### 2. Scan the export
 
-Inventory the file before mapping anything (`<skill>` is this skill's own
-folder; quote the CSV path — YNAB file names contain spaces):
+Inventory the file before mapping anything. Run it from the workspace with
+the bash tool (`<skill>` is this skill's own folder; quote the CSV path —
+YNAB file names contain spaces):
 
 ```
-python3 "<skill>/scripts/ynab_to_hledger.py" scan "<register.csv>" --mapping-out ynab-mapping.json
+uv run "<skill>/scripts/ynab_to_hledger.py" scan "<register.csv>" --mapping-out ynab-mapping.json
 ```
 
-The scan prints an inventory — date range and detected date format, row and
-transfer/split counts, every account with its net balance, every category,
-flags — and writes `ynab-mapping.json`, a template with every target set to
-`null`, into the current directory (keep it out of `ledger/`).
+The scan prints one JSON object — `date_range` with the detected format,
+row and transfer/split counts, `accounts` with their net balance,
+`categories`, `flags` — and writes `ynab-mapping.json`, a template with
+every target set to `null`, into the current directory (keep it out of
+`ledger/`). On a bad file it prints the reason on stderr and exits non-zero.
 
 Before going further:
 
@@ -128,12 +131,13 @@ ambiguous name, and **do not start converting without approval**.
 ### 7. Convert
 
 ```
-python3 "<skill>/scripts/ynab_to_hledger.py" convert "<register.csv>" --mapping ynab-mapping.json --out <tmpdir>
+uv run "<skill>/scripts/ynab_to_hledger.py" convert "<register.csv>" --mapping ynab-mapping.json --out <tmpdir>
 ```
 
 Convert into a temporary directory first, not straight into `ledger/`. The
-report lists files written, per-account expected balances, uncategorized
-rows, and warnings. The converter fails if the mapping has gaps.
+JSON report lists `files` written, `expected_balances` per account,
+`uncategorized` rows, and `warnings`. If the mapping has gaps, the
+converter lists them on stderr and exits non-zero.
 
 What it does deterministically:
 
@@ -183,8 +187,8 @@ Only needed when the imported history predates an existing ledger:
 ### 10. Verify and report
 
 - `hledger check` on the main journal must pass.
-- Compare `hledger bal assets -e <cutoff> --flat` against the "Expected
-  balances" table in the conversion report — they must match to the cent.
+- Compare `hledger bal assets -e <cutoff> --flat` against
+  `expected_balances` in the conversion report — they must match to the cent.
 - Confirm balances after the ledger start are unchanged from before the
   import (same numbers the user saw yesterday).
 - Report: transactions imported, date range, files added, adjustments made,

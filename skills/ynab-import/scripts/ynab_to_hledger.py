@@ -1,7 +1,11 @@
-#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
 """Convert a YNAB "Register" CSV export into hledger journal files.
 
-Two subcommands:
+Run with `uv run ynab_to_hledger.py <command> ...`. Two subcommands, both
+printing one JSON object on stdout; errors go to stderr with a non-zero exit:
 
   scan REGISTER.csv [--mapping-out PATH]
       Inventory the export (accounts, categories, date range, transfers,
@@ -10,10 +14,10 @@ Two subcommands:
 
   convert REGISTER.csv --mapping PATH --out DIR
       Deterministically convert the export into DIR/YYYY/MM.journal files
-      using the completed mapping, and print a conversion report with
-      per-account balances for cross-checking against hledger.
+      using the completed mapping, and report per-account balances for
+      cross-checking against hledger.
 
-Python 3 standard library only. Journal comments use ';' exclusively.
+Standard library only. Journal comments use ';' exclusively.
 """
 
 import argparse
@@ -172,24 +176,28 @@ def cmd_scan(args):
     zero = sum(1 for r in rows if r.amount == 0)
     dates = sorted(r.date for r in rows)
 
-    print(f"Register: {args.register}")
-    print(f"Rows: {len(rows)}")
-    print(f"Date range: {dates[0]} → {dates[-1]}  (format {date_fmt})")
-    print(f"Transfers: {len(transfers)} rows ({sum(1 for r in transfers if r.amount < 0)} outflow / "
-          f"{sum(1 for r in transfers if r.amount > 0)} inflow)")
-    print(f"Split rows: {sum(1 for r in rows if r.split_n)}")
-    print(f"Zero-amount rows: {zero}")
-    print(f"Uncategorized non-transfer rows: {len(uncategorized)}")
-    payee_count = len({r.payee for r in rows if r.payee and not r.is_transfer})
-    print(f"Distinct payees: {payee_count} (listed in the mapping template for optional renaming)")
-    print(f"\nAccounts ({len(accounts)}), with net balance over the whole export:")
-    for name in sorted(accounts):
-        print(f"  {name!r:60s} {accounts[name]:5d} rows   {balances[name]:>12.2f}")
-    print(f"\nCategories ({len(categories)}):")
-    for name in sorted(categories):
-        print(f"  {name!r:60s} {categories[name]:5d} rows")
-    if flags:
-        print(f"\nFlags: {dict(flags)}")
+    result = {
+        "register": args.register,
+        "rows": len(rows),
+        "date_range": {"from": dates[0].isoformat(), "to": dates[-1].isoformat(), "format": date_fmt},
+        "transfers": {
+            "rows": len(transfers),
+            "outflow": sum(1 for r in transfers if r.amount < 0),
+            "inflow": sum(1 for r in transfers if r.amount > 0),
+        },
+        "split_rows": sum(1 for r in rows if r.split_n),
+        "zero_amount_rows": zero,
+        "uncategorized_rows": len(uncategorized),
+        "distinct_payees": len({r.payee for r in rows if r.payee and not r.is_transfer}),
+        # Net balance per account over the whole export, as a decimal string.
+        "accounts": [
+            {"name": name, "rows": accounts[name], "balance": f"{balances[name]:.2f}"}
+            for name in sorted(accounts)
+        ],
+        "categories": [{"name": name, "rows": categories[name]} for name in sorted(categories)],
+        "flags": dict(flags),
+        "mapping_template": None,
+    }
 
     if args.mapping_out:
         settings = dict(DEFAULT_SETTINGS)
@@ -212,8 +220,9 @@ def cmd_scan(args):
         }
         Path(args.mapping_out).write_text(
             json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"\nMapping template written to {args.mapping_out}")
-        print("Fill every null target, then run the convert subcommand.")
+        result["mapping_template"] = args.mapping_out
+
+    print(json.dumps(result, ensure_ascii=False))
 
 
 # ── mapping ───────────────────────────────────────────────────────────────────
@@ -576,32 +585,31 @@ def cmd_convert(args):
     for r in in_scope:
         expected[accounts[r.account]] += r.amount
 
-    print("Conversion report")
-    print("=================")
-    print(f"Rows read:               {len(rows)}")
-    print(f"Rows skipped (cutoff):   {len(rows) - len(in_scope)}")
-    print(f"Rows skipped (zero):     {conv.stats['skipped_zero']}")
-    print(f"Transactions written:    {conv.stats['transactions']}")
-    print(f"Internal transfers dropped (same mapped account): {conv.stats['skipped_internal']}")
-    print(f"Uncategorized rows routed to fallback accounts:   {len(conv.uncategorized)}")
-    print(f"Files written under {args.out}:")
-    for rel in written:
-        print(f"  {rel}")
-    print(f"\nExpected balances at cutoff ({settings.get('cutoff') or 'end of data'}) "
-          f"in {settings['currency']} — compare with `hledger bal -e <cutoff>`:")
-    for account in sorted(expected):
-        if expected[account] != 0:
-            print(f"  {account:55s} {expected[account]:>14.2f}")
-    if conv.uncategorized:
-        print(f"\nUncategorized rows ({len(conv.uncategorized)}, first 30):")
-        for r in conv.uncategorized[:30]:
-            print(f"  row {r.idx + 2}: {r.date} {r.account!r} {r.payee!r} {r.amount}")
-    if conv.warnings:
-        print(f"\nWarnings ({len(conv.warnings)}, first 50):")
-        for w in conv.warnings[:50]:
-            print(f"  - {w}")
-    else:
-        print("\nNo warnings.")
+    report = {
+        "rows_read": len(rows),
+        "rows_skipped_cutoff": len(rows) - len(in_scope),
+        "rows_skipped_zero": conv.stats["skipped_zero"],
+        "transactions_written": conv.stats["transactions"],
+        "internal_transfers_dropped": conv.stats["skipped_internal"],
+        "uncategorized_rows": len(conv.uncategorized),
+        "out_dir": args.out,
+        "files": written,
+        "cutoff": settings.get("cutoff"),
+        "currency": settings["currency"],
+        # Balances at the cutoff in the target account namespace, as decimal
+        # strings; compare with `hledger bal -e <cutoff>` after wiring in.
+        "expected_balances": [
+            {"account": account, "balance": f"{expected[account]:.2f}"}
+            for account in sorted(expected) if expected[account] != 0
+        ],
+        "uncategorized": [
+            {"row": r.idx + 2, "date": r.date.isoformat(), "account": r.account,
+             "payee": r.payee, "amount": f"{r.amount:.2f}"}
+            for r in conv.uncategorized[:30]
+        ],
+        "warnings": conv.warnings[:50],
+    }
+    print(json.dumps(report, ensure_ascii=False))
 
 
 # ── entry point ───────────────────────────────────────────────────────────────
